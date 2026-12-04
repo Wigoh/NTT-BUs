@@ -1,0 +1,365 @@
+module wrapper(
+	input clk,
+	input reset,
+	
+);
+	reg load_a_f;
+	reg load_b_f;
+	reg start_fntt;
+	reg start_ab;
+	reg start_pwm2;
+	reg start_intt;
+	wire done;
+	reg read_a;
+	reg we, we1, we2; //write enable
+	reg [7:0] waddr;//write address
+	reg [6:0] loop_counter, next_loop_counter;
+	integer k;
+	parameter PE_NUMBER = 1;
+	parameter 0_hold = 1'b0;
+
+
+
+	reg [12*PE_NUMBER - 1:0] din;
+	reg [11:0] dina [0:255];
+	reg [11:0] dinb [0:255];
+	wire [12*PE_NUMBER - 1:0] dout;
+	reg [11:0] fout [0:255];
+
+
+	reg [7:0] state, next_state;
+	reg [31:0] counter, next_counter;
+
+	always @(posedge clk) begin
+		state <= next_state;
+		counter <= next_counter;
+		loop_counter <= next_loop_counter;
+		if (we) fout[waddr] <= dout;
+		
+		if (we1) begin
+			din <= dina[waddr1];
+		end
+		
+		if (we2) begin
+			din <= dinb[waddr1]
+		end
+		
+	end
+
+	always @(*) begin
+		next_loop_counter = loop_counter;
+		
+		next_state = state;
+		next_counter = counter;
+		
+		load_a_f = 0;
+		load_b_f = 0;
+		
+		start_fntt = 0;
+		start_ab	= 0;
+		
+		din = 0;
+		
+		we = 1'b0;
+		waddr = 8'd0;
+		waddr1 = 8'd0;
+		
+		start_pwm2 = 0;
+		start_intt = 0;
+		read_a = 0;
+		
+		
+		case (state)
+			0: begin
+				if (start) begin
+					next_state = 1;
+				end
+			end
+			
+			// This is used to wait for the 150 cc and keeps track of the count 
+			1: begin
+				if (counter < 150) begin
+					next_counter = counter + 1;
+				end else begin
+					next_state = 2;
+					next_counter = 0;
+				end
+			end
+			
+			// This changes the state of load_a_f after the 150 cc
+			2: begin
+				load_a_f = 1;
+				next_state = 3;
+			end
+			
+			// Changes the load_a_f back to 0 after a full clock cycle 
+			3: begin
+				load_a_f = 0;
+				next_state = for_LOOP_INIT;
+			end
+			
+			// Reads all of the data in at the position determined by the PE_NUMBER which is 1 because of the 1 BU 
+			for_LOOP_INIT: begin
+				we1 = 1'b1;
+				waddr1 = {counter};
+				next_state = for_LOOP_CONT;
+			end
+			
+			for_LOOP_CONT: begin
+				if (counter == 8'd255) begin
+					next_state = 5;
+					next_counter = 1'b0;
+					waddr1 = 1'b0;
+					we1 = 1'b0;
+				end else begin
+					next_counter = counter + 1'b1;
+					next_state = for_LOOP_INIT;
+				end 
+			end
+			
+			
+			5: begin
+				if (counter < 2) begin
+						next_counter = counter + 1;
+				end else begin
+					next_state = 6;
+					next_counter = 0;
+				end
+			end
+			
+			6: begin
+				load_b_f = 1;
+				next_state = 7;
+			end
+			
+			7: begin
+				load_b_f = 0;
+				next_state = 8; 
+			end
+			
+			
+			//for loop for inputting all of dinb into din
+			8: begin
+				we2 = 1'b1;
+				waddr1 = {counter};
+				next_state = for_LOOP_CONT_2;
+			end
+			
+			for_LOOP_CONT_2: begin
+				if (counter == 8'd255) begin
+					next_state = 9;
+					next_counter = 1'b0;
+					waddr1 = 1'b0;
+					we2 = 1'b0;
+				end else begin
+					next_counter = counter + 1'b1;
+					next_state = 8;
+				end 
+			end
+			
+			
+			// waiting for the #(2*FP) 
+			9: begin
+				if (counter < 2) begin
+					next_counter = counter + 1;
+				end else begin
+					next_counter = 0;
+					next_state = 10;
+				end
+			end
+			
+			
+			//Start FNTT for 1st polynomial
+			10: begin
+				start_fntt = 1;
+				start_ab = 0;
+				next_state = 11;
+			end
+			
+			11: begin
+				start_fntt = 0;
+				start_ab	= 0;
+				next_state = 12;
+			end
+
+
+			12: begin
+				if (counter < 2) begin
+					next_counter = counter + 1;
+				end else begin
+					next_state = 13;
+					next_counter = 0;
+				end
+			end	
+			
+			// This is where a while loop is created
+			13: next_state = (done == 0_hold) ? 14 : 15;
+			end
+			
+			// Wait for 1 FP
+			14: begin
+				next_state = 13;
+			end
+			
+			//start FNTT for 2nd Polynomial
+			15: begin
+				start_fntt = 1;
+				start_ab = 1;
+				next_state = 16;
+			end
+			
+			16: begin	
+				start_fntt = 0;
+				start_ab = 0;
+				next_state = 17;
+			end
+			
+			17: begin
+				if (counter < 2) begin	
+					next_counter = counter + 1;
+				end else begin	
+					next_state = 18;
+					next_counter = 0;
+				end
+			end
+			
+			18: next_state = (done == 0_hold) ? 19 : 20;
+			end
+			
+			19: begin
+				next_state = 18;
+			end
+			
+			// start PWM2
+			20: begin
+			
+				start_pwm2 = 1;
+				start_ab = 0;
+				next_state = 21;
+			end
+			
+			21: begin
+				start_pwm2 = 0;
+				start_ab = 0;
+				next_state = 22;
+			end
+			
+			22: begin
+				if (counter < 2) begin
+					next_counter = counter + 1;
+				end else begin
+					next _state = 23;
+					next_counter = 0;
+				end
+			end
+				
+			23: next_state = (done == 0_hold) ? 24 : 25;
+			end
+			
+			24: begin
+				next_state = 23;
+			end
+			
+			// start INTT
+			25: begin
+				start_intt = 1;
+				start_ab = 0;
+				next_state = 26;
+			end
+			
+			26: begin
+				start_intt = 0;
+				start_ab = 0;
+				next_state = 27;
+			end
+			
+			27: begin
+				if(count < 2) begin
+					next_counter = counter + 1;
+				end else begin
+					next_state = 28;
+					next_counter = 0;
+				end
+			end
+				
+			28: next_state = (done == 0_hold) ? 29 : 30;
+			end
+			
+			29: begin
+				next_state = 28;
+			end
+			
+			30: begin
+				if (counter < 2) begin
+					next_counter = counter + 1;
+				end else begin
+					next_state = 31;
+					next_counter = 0;
+				end
+			end
+			
+			// read output data
+			31: begin 
+				read_a = 1;
+				next_state = 32;
+			end
+			
+			32: begin
+				read_a = 0;
+				next_state = 33;
+			end
+			
+			33: begin
+				if (counter < 2) begin
+					next_counter = counter + 1;
+				end else begin
+					next_state = 34;
+					next_counter = 0;
+				end
+			end
+			
+			// writing to fout in the for loop line 184 in KyberHPM1PE_test_ALL_FULL
+			34: begin
+				we = 1'b1;
+				waddr = {1'b0, loop_counter};
+				next_state = 35;
+			end
+			
+			35: begin
+				we = 1'b1;
+				waddr = {1'b1, loop_counter};
+				
+				if (counter == 7'd127) begin
+					next_state = 36;
+					loop_counter= 1'b0;
+				end else begin
+					next_loop_counter = loop_counter + 1'b1;
+					next_state = 34;
+				end
+			end
+			
+			36: begin
+				if (counter < 10) begin
+					next_counter = counter + 1;
+				end else begin
+					next_state = 37;
+					next_counter = 0;
+				end
+			end
+			
+		endcase
+	end
+
+	KyberHPM1PE uut (clk,reset,
+					 load_a_f,load_a_i,
+					 load_b_f,load_b_i,
+					 read_a,read_b,
+					 start_ab,
+					 start_fntt,start_pwm2,start_intt,
+					 din,
+					 dout,
+					 done);
+endmodule
+
+
+
